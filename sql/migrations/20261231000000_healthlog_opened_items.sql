@@ -1,6 +1,8 @@
 -- ============================================================
 -- HealthLog — opened items (germ view, step 1: eye drops)
 -- Migration name: healthlog_opened_items
+-- Applied 2026-12-31 from the SQL editor, so it has no row in
+-- supabase_migrations.schema_migrations; this file is its record.
 --
 -- Things that get riskier once opened. The app draws a germ stage from
 -- opened_on + discard_after_days (and expires_on, if set); the rules live in
