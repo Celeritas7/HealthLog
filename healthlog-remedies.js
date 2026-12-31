@@ -11,9 +11,11 @@
 //   remedies: [{ id, rowId, name, kind, symptom, symptomId, takenOn, takenAt, timeOfDay,
 //                effect, reliefHours, notes, placeName, fdDishId, setuSpotId, createdAt, source, dirty, deleted }]
 //   dismissals: [{ key, date, dirty }]
+//   opened: [{ id, rowId, kind, name, openedOn, discardAfterDays, expiresOn, discardedOn, notes, source, dirty, deleted }]
 // `id` is the row's local_id; symptomId points at a symptom's local id.
 
 import { toMin, fmtTime, dayKey, addDays, daysBetween } from './healthlog-schedule.js';
+import { RULES, germStage, germDots } from './healthlog-germs.js';
 export { fmtTime, dayKey };
 
 const CACHE = 'healthlog-log-v1';
@@ -52,11 +54,11 @@ function todOf(hhmm) {
 export function newId(prefix) { return prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
 // ---------- cache ----------
-export function emptyLog() { return { symptoms: [], remedies: [], dismissals: [] }; }
+export function emptyLog() { return { symptoms: [], remedies: [], dismissals: [], opened: [] }; }
 export function cacheLoad() {
   try {
     const d = JSON.parse(localStorage.getItem(CACHE) || 'null');
-    if (d && Array.isArray(d.symptoms) && Array.isArray(d.remedies)) return { dismissals: [], ...d };
+    if (d && Array.isArray(d.symptoms) && Array.isArray(d.remedies)) return { dismissals: [], opened: [], ...d };
   } catch (e) { }
   return null;
 }
@@ -67,6 +69,13 @@ const live = list => (list || []).filter(x => !x.deleted);
 export function symptoms(log) { return live(log.symptoms); }
 export function remedies(log) { return live(log.remedies); }
 export function openSymptoms(log) { return symptoms(log).filter(s => !s.endedOn); }
+export function openedItems(log) { return live(log.opened); }
+// still in use (not thrown out), soonest discard first
+export function inUse(log, today) {
+  return openedItems(log).filter(o => !o.discardedOn)
+    .map(o => ({ item: o, germ: germStage(o, today) }))
+    .sort((a, b) => a.germ.daysLeft - b.germ.daysLeft);
+}
 
 // ---------- "Did it help?" ----------
 // When the ask is due: taken_at, else the time_of_day's clock time, else when
@@ -136,6 +145,18 @@ export function removeSymptom(log, id) {
     remedies: (log.remedies || []).map(r => r.symptomId === id ? { ...r, symptomId: '' } : r)
   };
 }
+export function addOpened(log, f) {
+  const o = {
+    id: newId('opn'), rowId: null, kind: f.kind || 'eye_drops', name: f.name.trim(),
+    openedOn: f.openedOn, discardAfterDays: Math.min(365, Math.max(1, +f.discardAfterDays || RULES.eye_drops.defaultDays)),
+    expiresOn: f.expiresOn || '', discardedOn: '', notes: (f.notes || '').trim(), source: 'device', dirty: true
+  };
+  return { ...log, opened: [o, ...(log.opened || [])] };
+}
+export function throwOut(log, id, date) { return { ...log, opened: touch(log.opened || [], id, { discardedOn: date }) }; }
+export function removeOpened(log, id) { return { ...log, opened: touch(log.opened || [], id, { deleted: true }) }; }
+// "Remind me tomorrow" on a throw-out ask: the key carries the day, so it comes back
+export function throwOutKey(o, today) { return 'opened-out:' + o.id + ':' + today; }
 export function removeRemedy(log, id) { return { ...log, remedies: touch(log.remedies, id, { deleted: true }) }; }
 
 // ---------- evening weather notes (healthlog_alert_events, written at 18:00 JST) ----------
@@ -205,7 +226,15 @@ export function inboxItems(log, now, warnings) {
       sub: [r.symptom ? 'For ' + r.symptom : '', 'taken ' + fmtDay(r.takenOn) + (r.takenAt ? ', ' + fmtTime(r.takenAt) : r.timeOfDay ? ', ' + r.timeOfDay : '')].filter(Boolean).join(' · ')
     };
   }).sort((a, b) => b.at - a.at);
-  return [...(warnings || []), ...asks];
+  const today = dayKey(now);
+  const outs = inUse(log, today).filter(x => x.germ.stage === 4 && !isDismissed(log, throwOutKey(x.item, today))).map(x => ({
+    type: 'throwout', key: throwOutKey(x.item, today), item: x.item, germ: x.germ,
+    title: 'Time to throw out ' + x.item.name,
+    sub: x.germ.reason === 'expired'
+      ? 'Pack expired ' + fmtDay(addDays(x.germ.discardOn, -1))
+      : 'Opened ' + fmtDay(x.item.openedOn) + ' · past its ' + (x.germ.days === 1 ? 'single use' : x.germ.days + '-day limit')
+  }));
+  return [...(warnings || []), ...outs, ...asks];
 }
 
 // ---------- merged timeline ----------
@@ -244,6 +273,16 @@ export function timeline(log, visits, limitDays, ingr) {
       pill: r.effect ? EFFECT_LABEL[r.effect] + (r.reliefHours != null ? ' · ~' + r.reliefHours + ' h' : '') : ask && ask <= now ? 'In your inbox' : ask ? 'Ask ' + fmtWhen(ask) : '',
       tone: r.effect === 'good' ? 'good' : r.effect === 'some' ? 'some' : r.effect === 'none' ? 'muted' : 'info'
     });
+  });
+  openedItems(log).forEach(o => {
+    if (o.openedOn >= from) {
+      items.push({ type: 'opened', id: o.id, date: o.openedOn, sortT: '00:01', icon: '💧', title: 'Opened ' + o.name,
+        sub: 'throw out after ' + (o.discardAfterDays === 1 ? 'one use' : o.discardAfterDays + ' days') + (o.notes ? ' · ' + o.notes : '') });
+    }
+    if (o.discardedOn && o.discardedOn >= from) {
+      items.push({ type: 'opened-end', id: o.id + ':out', date: o.discardedOn, sortT: '23:58', icon: '🗑️', title: 'Threw out ' + o.name,
+        sub: 'after ' + (daysBetween(o.openedOn, o.discardedOn) + 1) + ' days' });
+    }
   });
   const byDay = {};
   items.forEach(i => { (byDay[i.date] = byDay[i.date] || []).push(i); });
@@ -288,6 +327,23 @@ function remedyToRow(r, uid, symRowId) {
   };
 }
 
+function openedFromRow(r) {
+  return {
+    id: r.local_id || r.id, rowId: r.id, kind: r.kind || 'eye_drops', name: r.name || '',
+    openedOn: r.opened_on, discardAfterDays: +r.discard_after_days || 28, expiresOn: r.expires_on || '',
+    discardedOn: r.discarded_on || '', notes: r.notes || '', source: r.source || 'server'
+  };
+}
+function openedToRow(o, uid) {
+  return {
+    user_id: uid, local_id: o.id, kind: o.kind || 'eye_drops', name: o.name, opened_on: o.openedOn,
+    discard_after_days: o.discardAfterDays, expires_on: o.expiresOn || null, discarded_on: o.discardedOn || null,
+    notes: o.notes || null, source: o.source || 'device', updated_at: new Date().toISOString()
+  };
+}
+// Missing table (migration not applied yet) reads as empty, so the rest of the log still syncs.
+const missingTable = e => e && (e.code === '42P01' || e.code === 'PGRST205' || /does not exist|could not find the table/i.test(e.message || ''));
+
 // Rows that came from the server (rowId) update by id, so a row whose
 // local_id was never set is not duplicated; new rows upsert on local_id.
 async function pushRows(sb, table, uid, items, toRow) {
@@ -311,16 +367,18 @@ async function deleteRows(sb, table, uid, items) {
 export async function pullLog(sb, uid) {
   const since = addDays(dayKey(new Date()), -120);
   // dismissals: recent ones, plus every "Did it help?" skip (those never expire)
-  const [sr, rr, dr, hr] = await Promise.all([
+  const [sr, rr, dr, hr, or] = await Promise.all([
     sb.from('healthlog_symptoms').select('*').eq('user_id', uid).order('started_on', { ascending: false }),
     sb.from('healthlog_food_remedies').select('*').eq('user_id', uid).order('taken_on', { ascending: false }),
     sb.from('healthlog_dismissals').select('alert_key,alert_date').eq('user_id', uid).gte('alert_date', since),
-    sb.from('healthlog_dismissals').select('alert_key,alert_date').eq('user_id', uid).like('alert_key', 'remedy-help:%')
+    sb.from('healthlog_dismissals').select('alert_key,alert_date').eq('user_id', uid).like('alert_key', 'remedy-help:%'),
+    sb.from('healthlog_opened_items').select('*').eq('user_id', uid).order('opened_on', { ascending: false })
   ]);
   if (sr.error) throw sr.error;
   if (rr.error) throw rr.error;
   if (dr.error) throw dr.error;
   if (hr.error) throw hr.error;
+  if (or.error && !missingTable(or.error)) throw or.error;
   const seen = new Set();
   const dis = [...(dr.data || []), ...(hr.data || [])].filter(d => {
     const k = d.alert_key + '|' + d.alert_date;
@@ -332,7 +390,8 @@ export async function pullLog(sb, uid) {
   return {
     symptoms: syms,
     remedies: (rr.data || []).map(r => remedyFromRow(r, symByRow)),
-    dismissals: dis.map(d => ({ key: d.alert_key, date: d.alert_date }))
+    dismissals: dis.map(d => ({ key: d.alert_key, date: d.alert_date })),
+    opened: ((!or.error && or.data) || []).map(openedFromRow)
   };
 }
 
@@ -355,6 +414,10 @@ export async function syncLog(sb, uid, local) {
       (ids.data || []).forEach(x => { rowOf[x.local_id || x.id] = x.id; });
       await pushRows(sb, 'healthlog_food_remedies', uid, pushRem, r => remedyToRow(r, uid, rowOf[r.symptomId]));
     }
+
+    const dirtyOpen = (local.opened || []).filter(o => o.dirty);
+    await deleteRows(sb, 'healthlog_opened_items', uid, dirtyOpen.filter(o => o.deleted));
+    await pushRows(sb, 'healthlog_opened_items', uid, dirtyOpen.filter(o => !o.deleted), o => openedToRow(o, uid));
 
     const dis = (local.dismissals || []).filter(d => d.dirty);
     if (dis.length) {
@@ -382,16 +445,17 @@ export function rebase(server, live, sent) {
   return {
     symptoms: keep(server.symptoms, live.symptoms, sent.symptoms, 'id'),
     remedies: keep(server.remedies, live.remedies, sent.remedies, 'id'),
-    dismissals: keep(server.dismissals, live.dismissals, sent.dismissals, 'key')
+    dismissals: keep(server.dismissals, live.dismissals, sent.dismissals, 'key'),
+    opened: keep(server.opened || [], live.opened, sent.opened, 'id')
   };
 }
 
 // Everything of this user's in the log tables. Hub-flag events have no rule
 // to cascade from, so events are deleted directly.
 export async function deleteAll(sb, uid) {
-  for (const t of ['healthlog_food_remedies', 'healthlog_symptoms', 'healthlog_dismissals', 'healthlog_alert_events', 'healthlog_alert_rules']) {
+  for (const t of ['healthlog_food_remedies', 'healthlog_symptoms', 'healthlog_dismissals', 'healthlog_alert_events', 'healthlog_alert_rules', 'healthlog_opened_items']) {
     const r = await sb.from(t).delete().eq('user_id', uid);
-    if (r.error) throw r.error;
+    if (r.error && !(t === 'healthlog_opened_items' && missingTable(r.error))) throw r.error;
   }
   resetLog();
 }
@@ -418,6 +482,8 @@ export function logVals(c) {
     logForm: kind, lfErr: '',
     lf: kind === 'symptom'
       ? { symptom: '', startedOn: today, severity: 'mild', fever: false, notes: '' }
+      : kind === 'opened'
+      ? { name: '', kind: 'eye_drops', openedOn: today, discardAfterDays: String(RULES.eye_drops.defaultDays), expiresOn: '', notes: '' }
       : { name: '', kind: 'dish', symptomId: open.length ? open[0].id : '', takenOn: today, takenAt: nowHHMM(now), placeName: '', notes: '', ...(prefill || {}) }
   });
 
@@ -425,7 +491,7 @@ export function logVals(c) {
     if (it.type === 'warning') {
       const spot = open.length && st.nearby && st.nearby.spots.length ? st.nearby.spots[0] : null;
       return {
-        ...it, icon: '🌤️', isHelp: false, isWarning: true,
+        ...it, icon: '🌤️', isHelp: false, isWarning: true, isThrowOut: false,
         lines: it.lines.map((text, i) => ({ text, key: 'l' + i })),
         hasNearby: !!spot,
         nearbyText: spot ? nearbyLine(spot) : '',
@@ -436,10 +502,17 @@ export function logVals(c) {
         onDismiss: () => c.saveLog(dismiss(c.state.log, it.key, it.runDate))
       };
     }
+    if (it.type === 'throwout') {
+      return {
+        ...it, icon: '💧', isHelp: false, isWarning: false, isThrowOut: true, lines: [],
+        onThrownOut: () => c.saveLog(throwOut(c.state.log, it.item.id, today)),
+        onLater: () => c.saveLog(dismiss(c.state.log, it.key, today))
+      };
+    }
     const r = it.remedy, hrs = (st.helpHours || {})[r.id] ?? '';
     const answer = eff => c.saveLog(answerRemedy(c.state.log, r.id, eff, (c.state.helpHours || {})[r.id]));
     return {
-      ...it, icon: '🍵', isHelp: true, isWarning: false, lines: [],
+      ...it, icon: '🍵', isHelp: true, isWarning: false, isThrowOut: false, lines: [],
       hours: hrs,
       onHours: e => c.setState({ helpHours: { ...(c.state.helpHours || {}), [r.id]: e.target.value } }),
       answers: ANSWERS.map(a => ({ label: a.label, onPick: () => answer(a.effect) })),
@@ -470,7 +543,41 @@ export function logVals(c) {
     })
   }));
 
+  // ---- opened items (germ view)
+  const germTone = {
+    good: ['var(--hl-h3d)', '#16a34a', '#86efac'], some: ['#b45309', '#d97706', '#a3a35c'],
+    warn: ['#c2410c', '#ea580c', '#84a332'], bad: ['#b91c1c', '#dc2626', '#4d7c0f']
+  };
+  const openedVM = inUse(log, today).map(({ item: o, germ: g }) => {
+    const t = germTone[g.tone];
+    const pct = Math.min(100, Math.round(Math.min(g.day - 1, g.days) / g.days * 100));
+    return {
+      id: o.id, name: o.name,
+      sub: 'Opened ' + fmtDay(o.openedOn) + ' · ' + (g.stage === 4 ? (g.reason === 'expired' ? 'pack expired' : 'past ' + (g.days === 1 ? 'its single use' : g.days + ' days')) : 'day ' + g.day + ' of ' + g.days),
+      due: g.stage === 4 ? 'Throw it out' : g.daysLeft === 1 ? 'Throw out by tomorrow' : 'Throw out by ' + fmtDay(g.discardOn),
+      stageLabel: g.label, pillCol: t[0], pillBg: 'color-mix(in srgb,' + t[1] + ' 14%,transparent)',
+      barPct: g.stage === 4 ? 100 : pct, barBg: t[1],
+      // the picture: a bottle, tinted more as it ages, with germs that multiply
+      bottleTint: 'color-mix(in srgb,' + t[2] + ' ' + [6, 14, 24, 36, 52][g.stage] + '%,#dbeafe)',
+      dots: germDots(o.id, g.dots).map(d => ({ ...d, col: t[2] })),
+      onThrownOut: () => c.saveLog(throwOut(c.state.log, o.id, today)),
+      onDelete: () => {
+        if (c.state.confirmLogDel !== o.id) { c.setState({ confirmLogDel: o.id }); return; }
+        c.setState({ confirmLogDel: '' });
+        c.saveLog(removeOpened(c.state.log, o.id));
+      },
+      delLabel: st.confirmLogDel === o.id ? 'Delete?' : '🗑'
+    };
+  });
+
   const save = () => {
+    if (st.logForm === 'opened') {
+      if (!(lf.name || '').trim()) { c.setState({ lfErr: 'Which eye drops? Add the name on the bottle.' }); return; }
+      if (!lf.openedOn) { c.setState({ lfErr: 'Pick the day you opened it.' }); return; }
+      c.saveLog(addOpened(c.state.log, lf));
+      c.setState({ logForm: '', lf: {}, lfErr: '' });
+      return;
+    }
     if (st.logForm === 'symptom') {
       if (!(lf.symptom || '').trim()) { c.setState({ lfErr: 'What are you feeling? Add a word or two.' }); return; }
       if (!lf.startedOn) { c.setState({ lfErr: 'Pick the day it started.' }); return; }
@@ -496,7 +603,21 @@ export function logVals(c) {
     logFormOpen: !!st.logForm,
     logFormSymptom: st.logForm === 'symptom',
     logFormRemedy: st.logForm === 'remedy',
-    logFormTitle: st.logForm === 'symptom' ? 'Log a symptom' : 'Log a food remedy',
+    logFormOpened: st.logForm === 'opened',
+    logFormTitle: st.logForm === 'symptom' ? 'Log a symptom' : st.logForm === 'opened' ? 'Add opened eye drops' : 'Log a food remedy',
+    // opened items
+    opened: openedVM, hasOpened: openedVM.length > 0, noOpened: openedVM.length === 0,
+    openedBasis: RULES.eye_drops.basis,
+    onAddOpened: () => openForm('opened'),
+    lfOpenedOn: lf.openedOn || '', onLfOpenedOn: e => set({ openedOn: e.target.value }),
+    lfDays: lf.discardAfterDays || '', onLfDays: e => set({ discardAfterDays: e.target.value }),
+    lfDayBtns: RULES.eye_drops.presets.map(pr => ({ label: pr.label, ...tone(String(lf.discardAfterDays) === String(pr.days)), onPick: () => set({ discardAfterDays: String(pr.days) }) })),
+    lfExpires: lf.expiresOn || '', onLfExpires: e => set({ expiresOn: e.target.value }),
+    lfDiscardHint: (() => {
+      if (st.logForm !== 'opened' || !lf.openedOn) return '';
+      const g = germStage({ openedOn: lf.openedOn, discardAfterDays: lf.discardAfterDays, expiresOn: lf.expiresOn }, today);
+      return g.stage === 4 ? 'That is already past its limit — it will show as "Throw out".' : 'Throw out by ' + fmtDay(g.discardOn) + '.';
+    })(),
     onLogClose: () => c.setState({ logForm: '', lfErr: '' }),
     onLogSave: save,
     lfErr: st.lfErr || false,
