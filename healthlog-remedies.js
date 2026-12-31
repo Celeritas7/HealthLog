@@ -145,13 +145,21 @@ export function removeSymptom(log, id) {
     remedies: (log.remedies || []).map(r => r.symptomId === id ? { ...r, symptomId: '' } : r)
   };
 }
+const openedFields = f => ({
+  kind: f.kind || 'eye_drops', name: (f.name || '').trim() || ruleFor(f.kind).label,
+  openedOn: f.openedOn, discardAfterDays: Math.min(365, Math.max(1, Math.round(+f.discardAfterDays) || ruleFor(f.kind).defaultDays)),
+  expiresOn: f.expiresOn || '', notes: (f.notes || '').trim()
+});
 export function addOpened(log, f) {
-  const o = {
-    id: newId('opn'), rowId: null, kind: f.kind || 'eye_drops', name: (f.name || '').trim() || ruleFor(f.kind).label,
-    openedOn: f.openedOn, discardAfterDays: Math.min(365, Math.max(1, Math.round(+f.discardAfterDays) || ruleFor(f.kind).defaultDays)),
-    expiresOn: f.expiresOn || '', discardedOn: '', notes: (f.notes || '').trim(), source: 'device', dirty: true
-  };
+  const o = { id: newId('opn'), rowId: null, ...openedFields(f), discardedOn: '', source: 'device', dirty: true };
   return { ...log, opened: [o, ...(log.opened || [])] };
+}
+export function editOpened(log, id, f) { return { ...log, opened: touch(log.opened || [], id, openedFields(f)) }; }
+// The old one is thrown out and a new one starts today with the same limit.
+// The expiry date is not carried over: it was printed on the old pack.
+export function replaceOpened(log, id, date) {
+  const o = openedItems(log).find(x => x.id === id);
+  return o ? addOpened(throwOut(log, id, date), { ...o, openedOn: date, expiresOn: '' }) : log;
 }
 // "28 days", or "one use" for a single-dose vial
 const limitText = o => +o.discardAfterDays === 1 ? (o.kind === 'eye_drops' ? 'one use' : '1 day') : o.discardAfterDays + ' days';
@@ -551,6 +559,8 @@ export function logVals(c) {
     if (it.type === 'throwout') {
       return {
         ...it, icon: kindIcon(it.item.kind), isHelp: false, isWarning: false, isThrowOut: true, lines: [],
+        canReplace: !!ruleFor(it.item.kind).replace,
+        onReplaced: () => c.saveLog(replaceOpened(c.state.log, it.item.id, today)),
         onThrownOut: () => c.saveLog(throwOut(c.state.log, it.item.id, today)),
         onLater: () => c.saveLog(dismiss(c.state.log, it.key, today))
       };
@@ -613,7 +623,13 @@ export function logVals(c) {
         rot: p[6] ? p[6] * [0, 3, 7, 12, 18][g.stage] : 0, key: 'p' + i
       })),
       dots: germDots(o.id, rule.wear ? 0 : g.dots, pic.area).map(d => ({ ...d, col: t[2] })),
+      canReplace: !!rule.replace,
+      onReplaced: () => c.saveLog(replaceOpened(c.state.log, o.id, today)),
       onThrownOut: () => c.saveLog(throwOut(c.state.log, o.id, today)),
+      onEdit: () => c.setState({
+        logForm: 'opened', lfErr: '', confirmLogDel: '',
+        lf: { editId: o.id, kind: o.kind, name: o.name, openedOn: o.openedOn, discardAfterDays: String(o.discardAfterDays), expiresOn: o.expiresOn, notes: o.notes }
+      }),
       onDelete: () => {
         if (c.state.confirmLogDel !== o.id) { c.setState({ confirmLogDel: o.id }); return; }
         c.setState({ confirmLogDel: '' });
@@ -628,7 +644,7 @@ export function logVals(c) {
     if (st.logForm === 'opened') {
       if (!lfRule.nameOptional && !(lf.name || '').trim()) { c.setState({ lfErr: lfRule.ask + ' Add the name so you can tell it apart.' }); return; }
       if (!lf.openedOn) { c.setState({ lfErr: lfRule.start === 'Opened' ? 'Pick the day you opened it.' : 'Pick the day you first used it.' }); return; }
-      c.saveLog(addOpened(c.state.log, lf));
+      c.saveLog(lf.editId ? editOpened(c.state.log, lf.editId, lf) : addOpened(c.state.log, lf));
       c.setState({ logForm: '', lf: {}, lfErr: '' });
       return;
     }
@@ -658,7 +674,7 @@ export function logVals(c) {
     logFormSymptom: st.logForm === 'symptom',
     logFormRemedy: st.logForm === 'remedy',
     logFormOpened: st.logForm === 'opened',
-    logFormTitle: st.logForm === 'symptom' ? 'Log a symptom' : st.logForm === 'opened' ? 'Add an opened item' : 'Log a food remedy',
+    logFormTitle: st.logForm === 'symptom' ? 'Log a symptom' : st.logForm === 'opened' ? (lf.editId ? 'Edit item' : 'Add an opened item') : 'Log a food remedy',
     // opened items
     opened: openedVM, hasOpened: openedVM.length > 0, noOpened: openedVM.length === 0,
     lfItemBtns: Object.keys(RULES).map(k => ({ label: RULES[k].label, ...tone(lf.kind === k), onPick: () => set({ kind: k, discardAfterDays: String(RULES[k].defaultDays) }) })),
