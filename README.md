@@ -68,17 +68,22 @@ Rows sync on `(user_id, local_id)` like visits; the device cache is `healthlog-l
 ### Opened items (germ view)
 
 Germs are invisible, so an opened bottle looks the same on day 1 and day 60. The **Opened
-items** card on the Log tab lists eye drops you have opened (`healthlog_opened_items`) and
-draws each bottle filling with germs as it nears its throw-out day.
+items** card on the Log tab lists things you have opened or started using
+(`healthlog_opened_items`) and draws each one filling with germs as it nears its throw-out day.
 
 - Rules and stages live in `healthlog-germs.js` (Health Log owns them; other apps are meant
-  to borrow them through Akatsuki later). Eye drops: throw out after 28 days by default
-  (presets: single-dose vial, 4 weeks, 3 months, or any number of days), or on the pack's
-  expiry date if that comes first. Stages: Fresh → Fine → Halfway → Throw out soon (last
-  quarter or 3 days) → Throw out.
+  to borrow them through Akatsuki later). Suggested limits: eye drops 28 days, cream in a
+  tube 90, cream in a pot 28, liquid medicine 180, ear or nose drops 90, contact lens case
+  90, mascara 90, kitchen sponge 7, toothbrush 90. Any number of days can be set, and the
+  pack's expiry date wins if it comes first. Published guides differ, so the leaflet or
+  label always comes first.
+- Stages: Fresh → Fine → Halfway → Throw out soon (last quarter, or the last 3 days) →
+  Throw out. The toothbrush limit is about worn bristles, so it is drawn bending, not germy.
+- Adding a kind means a rule in `healthlog-germs.js`, a picture in `healthlog-remedies.js`
+  and the table's `kind` check. Apply the check first: a refused kind stops the log syncing.
 - On the throw-out day the inbox asks "Time to throw out …" with **Thrown out** and
   **Remind me tomorrow**. Opening and throwing out also appear on the timeline.
-- The picture shows the stated rule, not a measurement; the card says so.
+- The picture shows the limit you set, not a measurement; the card says so.
 
 ### Evening weather warnings
 
