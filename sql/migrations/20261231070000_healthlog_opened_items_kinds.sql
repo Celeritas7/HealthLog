@@ -1,6 +1,8 @@
 -- ============================================================
 -- HealthLog — opened items: more kinds than eye drops
 -- Migration name: healthlog_opened_items_kinds
+-- Applied 2026-12-31 from the SQL editor, so it has no row in
+-- supabase_migrations.schema_migrations; this file is its record.
 --
 -- Widens the kind check only; no rows change. Apply BEFORE the app version
 -- that offers these kinds goes live, or saving one is refused and the log
