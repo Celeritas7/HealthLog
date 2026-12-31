@@ -446,17 +446,17 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:var(--hl-date-filte
         <div style="background:var(--hl-card);border:1px solid var(--hl-line);border-radius:20px;padding:20px;box-shadow:var(--hl-card-shadow);display:flex;flex-direction:column;gap:12px;">
           <div style="display:flex;align-items:center;gap:8px;">
             <div style="font-size:0.75rem;letter-spacing:1.5px;text-transform:uppercase;color:var(--hl-label);font-weight:600;">👁 Opened items</div>
-            <button onClick="{{ onAddOpened }}" style="margin-left:auto;min-height:44px;padding:6px 15px;border-radius:35px;border:1px dashed var(--hl-line);background:transparent;color:var(--hl-h1d);cursor:pointer;font-family:inherit;font-size:0.8rem;font-weight:600;">＋ Eye drops</button>
+            <button onClick="{{ onAddOpened }}" style="margin-left:auto;min-height:44px;padding:6px 15px;border-radius:35px;border:1px dashed var(--hl-line);background:transparent;color:var(--hl-h1d);cursor:pointer;font-family:inherit;font-size:0.8rem;font-weight:600;">＋ Add item</button>
           </div>
           <sc-if value="{{ noOpened }}" hint-placeholder-val="{{ false }}">
-            <div style="font-size:0.85rem;color:var(--hl-muted);line-height:1.5;">Add your eye drops when you open a new bottle. The picture fills with germs as it gets closer to its throw-out day.</div>
+            <div style="font-size:0.85rem;color:var(--hl-muted);line-height:1.5;">Add something when you open it or first use it: eye drops, a cream, a sponge. The picture fills with germs as it gets closer to its throw-out day.</div>
           </sc-if>
           <sc-for list="{{ opened }}" as="o" hint-placeholder-count="1">
             <div style="display:flex;gap:14px;align-items:center;background:var(--hl-rail);border-radius:14px;padding:12px 14px;">
               <div aria-hidden="true" style="position:relative;width:64px;height:88px;flex-shrink:0;">
-                <div style="position:absolute;left:24px;top:3px;width:16px;height:12px;border-radius:4px 4px 2px 2px;background:var(--hl-label);"></div>
-                <div style="position:absolute;left:28px;top:14px;width:8px;height:9px;border-radius:2px;background:var(--hl-muted);"></div>
-                <div style="position:absolute;left:14px;top:22px;width:36px;height:61px;border-radius:12px 12px 10px 10px;background:{{ o.bottleTint }};border:1.5px solid var(--hl-line);"></div>
+                <sc-for list="{{ o.parts }}" as="q" hint-placeholder-count="3">
+                  <span style="position:absolute;left:{{ q.x }}px;top:{{ q.y }}px;width:{{ q.w }}px;height:{{ q.h }}px;border-radius:{{ q.r }};background:{{ q.bg }};border:{{ q.bd }};transform-origin:left center;transform:rotate({{ q.rot }}deg);"></span>
+                </sc-for>
                 <sc-for list="{{ o.dots }}" as="d" hint-placeholder-count="0">
                   <span style="position:absolute;left:{{ d.left }}%;top:{{ d.top }}%;width:{{ d.size }}px;height:{{ d.size }}px;border-radius:50%;background:{{ d.col }};opacity:.85;"></span>
                 </sc-for>
@@ -479,7 +479,7 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:var(--hl-date-filte
             </div>
           </sc-for>
           <sc-if value="{{ hasOpened }}" hint-placeholder-val="{{ true }}">
-            <div style="font-size:0.72rem;color:var(--hl-muted);line-height:1.5;">{{ openedBasis }} The picture shows that rule, not a measurement.</div>
+            <div style="font-size:0.72rem;color:var(--hl-muted);line-height:1.5;">These are typical limits. If the leaflet or label says something else, use that. The picture shows the limit you set, not a measurement.</div>
           </sc-if>
         </div>
         <div style="background:var(--hl-card);border:1px solid var(--hl-line);border-radius:20px;padding:20px;box-shadow:var(--hl-card-shadow);display:flex;flex-direction:column;gap:12px;">
@@ -833,12 +833,20 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:var(--hl-date-filte
       </sc-if>
       <sc-if value="{{ logFormOpened }}" hint-placeholder-val="{{ false }}">
         <div style="display:flex;flex-direction:column;gap:14px;">
-          <div style="display:flex;flex-direction:column;gap:6px;">
-            <label style="font-size:0.75rem;letter-spacing:1.5px;text-transform:uppercase;color:var(--hl-label);font-weight:600;">Which eye drops?</label>
-            <input type="text" value="{{ lfName }}" onChange="{{ onLfName }}" placeholder="Name on the bottle, e.g. Hyalein 0.1%" style="width:100%;padding:12px 14px;border-radius:12px;background:var(--hl-card);color:var(--hl-text);font-size:0.95rem;font-family:inherit;outline:none;border:1px solid {{ lfNameBd }};box-shadow:{{ lfNameRing }};" style-focus="border-color:var(--hl-h1);">
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <label style="font-size:0.75rem;letter-spacing:1.5px;text-transform:uppercase;color:var(--hl-label);font-weight:600;">What is it?</label>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <sc-for list="{{ lfItemBtns }}" as="b" hint-placeholder-count="9">
+                <button onClick="{{ b.onPick }}" style="min-height:40px;padding:8px 13px;border-radius:35px;border:1px solid {{ b.bd }};background:{{ b.bg }};color:{{ b.col }};cursor:pointer;font-family:inherit;font-size:0.8rem;font-weight:600;">{{ b.label }}</button>
+              </sc-for>
+            </div>
           </div>
           <div style="display:flex;flex-direction:column;gap:6px;">
-            <label style="font-size:0.75rem;letter-spacing:1.5px;text-transform:uppercase;color:var(--hl-label);font-weight:600;">Opened on</label>
+            <label style="font-size:0.75rem;letter-spacing:1.5px;text-transform:uppercase;color:var(--hl-label);font-weight:600;">{{ lfItemAsk }}</label>
+            <input type="text" value="{{ lfName }}" onChange="{{ onLfName }}" placeholder="{{ lfItemExample }}" style="width:100%;padding:12px 14px;border-radius:12px;background:var(--hl-card);color:var(--hl-text);font-size:0.95rem;font-family:inherit;outline:none;border:1px solid {{ lfNameBd }};box-shadow:{{ lfNameRing }};" style-focus="border-color:var(--hl-h1);">
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <label style="font-size:0.75rem;letter-spacing:1.5px;text-transform:uppercase;color:var(--hl-label);font-weight:600;">{{ lfItemStart }}</label>
             <input type="date" value="{{ lfOpenedOn }}" onChange="{{ onLfOpenedOn }}" style="width:100%;padding:12px 14px;border-radius:12px;background:var(--hl-card);color:var(--hl-text);font-size:0.95rem;font-family:inherit;outline:none;border:1px solid var(--hl-line);" style-focus="border-color:var(--hl-h1);">
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;">
@@ -860,7 +868,7 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:var(--hl-date-filte
           <sc-if value="{{ lfDiscardHint }}" hint-placeholder-val="{{ true }}">
             <div style="font-size:0.8rem;color:var(--hl-h1d);">{{ lfDiscardHint }}</div>
           </sc-if>
-          <div style="font-size:0.74rem;color:var(--hl-muted);line-height:1.5;">{{ openedBasis }}</div>
+          <div style="font-size:0.74rem;color:var(--hl-muted);line-height:1.5;">{{ lfItemBasis }} If the leaflet or label says something else, use that.</div>
         </div>
       </sc-if>
       <div style="display:flex;flex-direction:column;gap:6px;">

@@ -15,7 +15,7 @@
 // `id` is the row's local_id; symptomId points at a symptom's local id.
 
 import { toMin, fmtTime, dayKey, addDays, daysBetween } from './healthlog-schedule.js';
-import { RULES, germStage, germDots } from './healthlog-germs.js';
+import { RULES, ruleFor, germStage, germDots } from './healthlog-germs.js';
 export { fmtTime, dayKey };
 
 const CACHE = 'healthlog-log-v1';
@@ -147,12 +147,16 @@ export function removeSymptom(log, id) {
 }
 export function addOpened(log, f) {
   const o = {
-    id: newId('opn'), rowId: null, kind: f.kind || 'eye_drops', name: f.name.trim(),
-    openedOn: f.openedOn, discardAfterDays: Math.min(365, Math.max(1, +f.discardAfterDays || RULES.eye_drops.defaultDays)),
+    id: newId('opn'), rowId: null, kind: f.kind || 'eye_drops', name: (f.name || '').trim() || ruleFor(f.kind).label,
+    openedOn: f.openedOn, discardAfterDays: Math.min(365, Math.max(1, Math.round(+f.discardAfterDays) || ruleFor(f.kind).defaultDays)),
     expiresOn: f.expiresOn || '', discardedOn: '', notes: (f.notes || '').trim(), source: 'device', dirty: true
   };
   return { ...log, opened: [o, ...(log.opened || [])] };
 }
+// "28 days", or "one use" for a single-dose vial
+const limitText = o => +o.discardAfterDays === 1 ? (o.kind === 'eye_drops' ? 'one use' : '1 day') : o.discardAfterDays + ' days';
+const KIND_ICON = { eye_drops: '💧', cream_tube: '🧴', cream_pot: '🧴', liquid_medicine: '🥄', ear_nose_drops: '👃', lens_case: '👁', mascara: '💄', sponge: '🧽', toothbrush: '🪥' };
+const kindIcon = k => KIND_ICON[k] || '💧';
 export function throwOut(log, id, date) { return { ...log, opened: touch(log.opened || [], id, { discardedOn: date }) }; }
 export function removeOpened(log, id) { return { ...log, opened: touch(log.opened || [], id, { deleted: true }) }; }
 // "Remind me tomorrow" on a throw-out ask: the key carries the day, so it comes back
@@ -232,7 +236,7 @@ export function inboxItems(log, now, warnings) {
     title: 'Time to throw out ' + x.item.name,
     sub: x.germ.reason === 'expired'
       ? 'Pack expired ' + fmtDay(addDays(x.germ.discardOn, -1))
-      : 'Opened ' + fmtDay(x.item.openedOn) + ' · past its ' + (x.germ.days === 1 ? 'single use' : x.germ.days + '-day limit')
+      : ruleFor(x.item.kind).start + ' ' + fmtDay(x.item.openedOn) + ' · past its limit of ' + limitText(x.item)
   }));
   return [...(warnings || []), ...outs, ...asks];
 }
@@ -276,8 +280,8 @@ export function timeline(log, visits, limitDays, ingr) {
   });
   openedItems(log).forEach(o => {
     if (o.openedOn >= from) {
-      items.push({ type: 'opened', id: o.id, date: o.openedOn, sortT: '00:01', icon: '💧', title: 'Opened ' + o.name,
-        sub: 'throw out after ' + (o.discardAfterDays === 1 ? 'one use' : o.discardAfterDays + ' days') + (o.notes ? ' · ' + o.notes : '') });
+      items.push({ type: 'opened', id: o.id, date: o.openedOn, sortT: '00:01', icon: kindIcon(o.kind), title: (ruleFor(o.kind).start === 'Opened' ? 'Opened ' : 'Started using ') + o.name,
+        sub: 'throw out after ' + limitText(o) + (o.notes ? ' · ' + o.notes : '') });
     }
     if (o.discardedOn && o.discardedOn >= from) {
       items.push({ type: 'opened-end', id: o.id + ':out', date: o.discardedOn, sortT: '23:58', icon: '🗑️', title: 'Threw out ' + o.name,
@@ -460,6 +464,48 @@ export async function deleteAll(sb, uid) {
   resetLog();
 }
 
+// ---------- pictures for opened items ----------
+// Plain boxes in a 64 × 88 px frame: [x, y, width, height, radius, colour, bend].
+// 'tint' is the part that discolours with age; `bend` tilts it as it wears.
+// `area` is where germs sit, in percent of the frame.
+const CAP = 'var(--hl-label)', NECK = 'var(--hl-muted)';
+const DROPPER = {
+  parts: [[24, 3, 16, 12, '4px 4px 2px 2px', CAP], [28, 14, 8, 9, '2px', NECK], [14, 22, 36, 61, '12px 12px 10px 10px', 'tint']],
+  area: { left: 26, top: 34, w: 46, h: 56 }
+};
+const PICTURES = {
+  eye_drops: DROPPER,
+  ear_nose_drops: DROPPER,
+  cream_tube: {
+    parts: [[13, 4, 38, 7, '2px', NECK], [14, 11, 36, 58, '3px 3px 15px 15px', 'tint'], [24, 69, 16, 14, '2px 2px 4px 4px', CAP]],
+    area: { left: 25, top: 16, w: 44, h: 56 }
+  },
+  cream_pot: {
+    parts: [[9, 28, 46, 13, '5px', CAP], [12, 41, 40, 36, '3px 3px 12px 12px', 'tint']],
+    area: { left: 21, top: 48, w: 52, h: 33 }
+  },
+  liquid_medicine: {
+    parts: [[23, 3, 18, 11, '3px', CAP], [26, 14, 12, 9, '1px', NECK], [11, 23, 42, 60, '14px 14px 8px 8px', 'tint'], [15, 45, 34, 20, '3px', 'var(--hl-card)']],
+    area: { left: 20, top: 34, w: 54, h: 54 }
+  },
+  lens_case: {
+    parts: [[24, 41, 16, 8, '2px', NECK], [3, 31, 28, 28, '50%', 'tint'], [33, 31, 28, 28, '50%', 'tint']],
+    area: { left: 9, top: 40, w: 76, h: 22 }
+  },
+  mascara: {
+    parts: [[23, 4, 18, 35, '5px 5px 2px 2px', CAP], [23, 40, 18, 44, '2px 2px 5px 5px', 'tint']],
+    area: { left: 37, top: 48, w: 19, h: 42 }
+  },
+  sponge: {
+    parts: [[5, 32, 54, 34, '8px', 'tint'], [5, 57, 54, 10, '1px 1px 8px 8px', '#4f7f5c']],
+    area: { left: 11, top: 39, w: 72, h: 32 }
+  },
+  toothbrush: {
+    parts: [[21, 4, 9, 80, '5px', CAP], ...[-2, -1, 0, 1, 2].map(i => [29, 16 + i * 5, 17, 4, '1px', 'tint', i])],
+    area: { left: 45, top: 6, w: 26, h: 28 }
+  }
+};
+
 // ---------- view model (same bindings on desktop and mobile) ----------
 // `c` is the page component: c.state.{log, logForm, lf, lfErr, helpHours, logDays},
 // c.setState, c.saveLog(log), c.M (healthlog-data.js).
@@ -504,7 +550,7 @@ export function logVals(c) {
     }
     if (it.type === 'throwout') {
       return {
-        ...it, icon: '💧', isHelp: false, isWarning: false, isThrowOut: true, lines: [],
+        ...it, icon: kindIcon(it.item.kind), isHelp: false, isWarning: false, isThrowOut: true, lines: [],
         onThrownOut: () => c.saveLog(throwOut(c.state.log, it.item.id, today)),
         onLater: () => c.saveLog(dismiss(c.state.log, it.key, today))
       };
@@ -549,17 +595,24 @@ export function logVals(c) {
     warn: ['#c2410c', '#ea580c', '#84a332'], bad: ['#b91c1c', '#dc2626', '#4d7c0f']
   };
   const openedVM = inUse(log, today).map(({ item: o, germ: g }) => {
-    const t = germTone[g.tone];
+    const t = germTone[g.tone], rule = ruleFor(o.kind), pic = PICTURES[o.kind] || PICTURES.eye_drops;
+    const age = rule.wear ? '#8d7f6f' : t[2];
+    const tint = 'color-mix(in srgb,' + age + ' ' + [6, 14, 24, 36, 52][g.stage] + '%,#dbeafe)';
     const pct = Math.min(100, Math.round(Math.min(g.day - 1, g.days) / g.days * 100));
     return {
       id: o.id, name: o.name,
-      sub: 'Opened ' + fmtDay(o.openedOn) + ' · ' + (g.stage === 4 ? (g.reason === 'expired' ? 'pack expired' : 'past ' + (g.days === 1 ? 'its single use' : g.days + ' days')) : 'day ' + g.day + ' of ' + g.days),
+      sub: rule.start + ' ' + fmtDay(o.openedOn) + ' · ' + (g.stage === 4 ? (g.reason === 'expired' ? 'pack expired' : 'past ' + limitText(o)) : 'day ' + g.day + ' of ' + g.days),
       due: g.stage === 4 ? 'Throw it out' : g.daysLeft === 1 ? 'Throw out by tomorrow' : 'Throw out by ' + fmtDay(g.discardOn),
       stageLabel: g.label, pillCol: t[0], pillBg: 'color-mix(in srgb,' + t[1] + ' 14%,transparent)',
       barPct: g.stage === 4 ? 100 : pct, barBg: t[1],
-      // the picture: a bottle, tinted more as it ages, with germs that multiply
-      bottleTint: 'color-mix(in srgb,' + t[2] + ' ' + [6, 14, 24, 36, 52][g.stage] + '%,#dbeafe)',
-      dots: germDots(o.id, g.dots).map(d => ({ ...d, col: t[2] })),
+      // the picture: the item, tinted more as it ages, with germs that multiply
+      // (or, where the limit is about wear, parts that bend out of shape)
+      parts: pic.parts.map((p, i) => ({
+        x: p[0], y: p[1], w: p[2], h: p[3], r: p[4], bg: p[5] === 'tint' ? tint : p[5],
+        bd: p[5] === 'tint' ? '1.5px solid var(--hl-line)' : 'none',
+        rot: p[6] ? p[6] * [0, 3, 7, 12, 18][g.stage] : 0, key: 'p' + i
+      })),
+      dots: germDots(o.id, rule.wear ? 0 : g.dots, pic.area).map(d => ({ ...d, col: t[2] })),
       onThrownOut: () => c.saveLog(throwOut(c.state.log, o.id, today)),
       onDelete: () => {
         if (c.state.confirmLogDel !== o.id) { c.setState({ confirmLogDel: o.id }); return; }
@@ -570,10 +623,11 @@ export function logVals(c) {
     };
   });
 
+  const lfRule = ruleFor(lf.kind);
   const save = () => {
     if (st.logForm === 'opened') {
-      if (!(lf.name || '').trim()) { c.setState({ lfErr: 'Which eye drops? Add the name on the bottle.' }); return; }
-      if (!lf.openedOn) { c.setState({ lfErr: 'Pick the day you opened it.' }); return; }
+      if (!lfRule.nameOptional && !(lf.name || '').trim()) { c.setState({ lfErr: lfRule.ask + ' Add the name so you can tell it apart.' }); return; }
+      if (!lf.openedOn) { c.setState({ lfErr: lfRule.start === 'Opened' ? 'Pick the day you opened it.' : 'Pick the day you first used it.' }); return; }
       c.saveLog(addOpened(c.state.log, lf));
       c.setState({ logForm: '', lf: {}, lfErr: '' });
       return;
@@ -604,14 +658,15 @@ export function logVals(c) {
     logFormSymptom: st.logForm === 'symptom',
     logFormRemedy: st.logForm === 'remedy',
     logFormOpened: st.logForm === 'opened',
-    logFormTitle: st.logForm === 'symptom' ? 'Log a symptom' : st.logForm === 'opened' ? 'Add opened eye drops' : 'Log a food remedy',
+    logFormTitle: st.logForm === 'symptom' ? 'Log a symptom' : st.logForm === 'opened' ? 'Add an opened item' : 'Log a food remedy',
     // opened items
     opened: openedVM, hasOpened: openedVM.length > 0, noOpened: openedVM.length === 0,
-    openedBasis: RULES.eye_drops.basis,
+    lfItemBtns: Object.keys(RULES).map(k => ({ label: RULES[k].label, ...tone(lf.kind === k), onPick: () => set({ kind: k, discardAfterDays: String(RULES[k].defaultDays) }) })),
+    lfItemAsk: lfRule.ask, lfItemExample: lfRule.example, lfItemStart: lfRule.start + ' on', lfItemBasis: lfRule.basis,
     onAddOpened: () => openForm('opened'),
     lfOpenedOn: lf.openedOn || '', onLfOpenedOn: e => set({ openedOn: e.target.value }),
     lfDays: lf.discardAfterDays || '', onLfDays: e => set({ discardAfterDays: e.target.value }),
-    lfDayBtns: RULES.eye_drops.presets.map(pr => ({ label: pr.label, ...tone(String(lf.discardAfterDays) === String(pr.days)), onPick: () => set({ discardAfterDays: String(pr.days) }) })),
+    lfDayBtns: lfRule.presets.map(pr => ({ label: pr.label, ...tone(String(lf.discardAfterDays) === String(pr.days)), onPick: () => set({ discardAfterDays: String(pr.days) }) })),
     lfExpires: lf.expiresOn || '', onLfExpires: e => set({ expiresOn: e.target.value }),
     lfDiscardHint: (() => {
       if (st.logForm !== 'opened' || !lf.openedOn) return '';
