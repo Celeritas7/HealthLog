@@ -12,6 +12,7 @@
 //   start         what starts the clock, as the card says it
 //   defaultDays   suggested limit; presets are the quick choices
 //   ask           what the form asks for; nameOptional = the label will do as a name
+//   replace       true for things you swap for a new one, so the clock can restart
 //   wear          true when the limit is about wear, not germs (no germs drawn)
 //   basis         where the limit comes from, in plain words
 // The limits are typical published figures, and guides differ; the leaflet or
@@ -48,25 +49,25 @@ export const RULES = {
     basis: 'NHS guides differ: some give ear drops and nose sprays 3 months after opening, others 1 month.'
   },
   lens_case: {
-    label: 'Contact lens case', start: 'First used', defaultDays: 90, nameOptional: true,
+    label: 'Contact lens case', start: 'First used', defaultDays: 90, nameOptional: true, replace: true,
     ask: 'Name (optional)', example: 'Contact lens case',
     presets: [{ days: 28, label: '4 weeks' }, { days: 90, label: '3 months' }],
     basis: 'The CDC says to replace the case at least every 3 months. Empty it and use fresh solution every time.'
   },
   mascara: {
-    label: 'Mascara', start: 'Opened', defaultDays: 90, nameOptional: true,
+    label: 'Mascara', start: 'Opened', defaultDays: 90, nameOptional: true, replace: true,
     ask: 'Name (optional)', example: 'Mascara',
     presets: [{ days: 60, label: '2 months' }, { days: 90, label: '3 months' }, { days: 120, label: '4 months' }],
     basis: 'The FDA notes that makers usually advise 2 to 4 months: the wand carries germs back into the tube each time.'
   },
   sponge: {
-    label: 'Kitchen sponge', start: 'First used', defaultDays: 7, nameOptional: true,
+    label: 'Kitchen sponge', start: 'First used', defaultDays: 7, nameOptional: true, replace: true,
     ask: 'Name (optional)', example: 'Kitchen sponge',
     presets: [{ days: 7, label: '1 week' }, { days: 14, label: '2 weeks' }],
     basis: 'US dietitians (Eat Right) suggest a new sponge every 1 to 2 weeks. How it looks is not a reliable sign.'
   },
   toothbrush: {
-    label: 'Toothbrush', start: 'First used', defaultDays: 90, nameOptional: true, wear: true,
+    label: 'Toothbrush', start: 'First used', defaultDays: 90, nameOptional: true, replace: true, wear: true,
     ask: 'Name (optional)', example: 'Toothbrush',
     presets: [{ days: 90, label: '3 months' }, { days: 120, label: '4 months' }],
     basis: 'The ADA says to replace it every 3 to 4 months, or sooner if the bristles fray. This one is about worn bristles, so the picture shows wear, not germs.'

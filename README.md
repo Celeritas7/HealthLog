@@ -83,6 +83,8 @@ items** card on the Log tab lists things you have opened or started using
   and the table's `kind` check. Apply the check first: a refused kind stops the log syncing.
 - On the throw-out day the inbox asks "Time to throw out …" with **Thrown out** and
   **Remind me tomorrow**. Opening and throwing out also appear on the timeline.
+- **Replaced** (lens case, mascara, sponge, toothbrush) ends the old item and starts a new one
+  today with the same limit; ✎ edits an item in place.
 - The picture shows the limit you set, not a measurement; the card says so.
 
 ### Evening weather warnings
