@@ -27,6 +27,13 @@ x-dc{display:block;height:100%;}
 /* support.js renders into #dc-root > .sc-host; without a height the app's 100% resolves to
    auto, the whole page scrolls and the bottom tab bar drifts off-screen */
 #dc-root,#dc-root>.sc-host{height:100%;}
+/* germ slider: --hl-fill is how far along it is, --hl-bar the stage colour */
+.hl-range{-webkit-appearance:none;appearance:none;background:transparent;}
+.hl-range::-webkit-slider-runnable-track{height:10px;border-radius:5px;background:linear-gradient(to right,var(--hl-bar) var(--hl-fill),var(--hl-line) var(--hl-fill));}
+.hl-range::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-9px;border-radius:50%;background:var(--hl-bar);border:3px solid var(--hl-card);box-shadow:0 2px 8px rgba(0,0,0,.3);}
+.hl-range::-moz-range-track{height:10px;border-radius:5px;background:linear-gradient(to right,var(--hl-bar) var(--hl-fill),var(--hl-line) var(--hl-fill));}
+.hl-range::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--hl-bar);border:3px solid var(--hl-card);}
+.hl-range:focus-visible{outline:2px solid var(--hl-h2);outline-offset:2px;border-radius:8px;}
 *{box-sizing:border-box;}
 a{color:var(--hl-h2);text-decoration:none;}
 a:hover{color:var(--hl-h2d);}
@@ -562,15 +569,15 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:var(--hl-date-filte
             <sc-for list="{{ opened }}" as="o" hint-placeholder-count="1">
               <div style="display:flex;flex-direction:column;gap:8px;background:var(--hl-rail);border-radius:14px;padding:12px 14px 8px;">
                 <div style="display:flex;gap:14px;align-items:center;">
-                  <div aria-hidden="true" style="position:relative;width:64px;height:88px;flex-shrink:0;">
+                  <button onClick="{{ o.onPeek }}" title="{{ o.peekLabel }}" aria-label="{{ o.peekLabel }}" style="position:relative;width:64px;height:88px;flex-shrink:0;padding:0;border:none;background:transparent;cursor:pointer;">
                     <sc-for list="{{ o.parts }}" as="q" hint-placeholder-count="3">
                       <span style="position:absolute;left:{{ q.x }}px;top:{{ q.y }}px;width:{{ q.w }}px;height:{{ q.h }}px;border-radius:{{ q.r }};background:{{ q.bg }};border:{{ q.bd }};transform-origin:left center;transform:rotate({{ q.rot }}deg);"></span>
                     </sc-for>
                     <sc-for list="{{ o.dots }}" as="d" hint-placeholder-count="0">
                       <span style="position:absolute;left:{{ d.left }}%;top:{{ d.top }}%;width:{{ d.size }}px;height:{{ d.size }}px;border-radius:50%;background:{{ d.col }};opacity:.85;"></span>
                     </sc-for>
-                  </div>
-                  <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
+                  </button>
+                  <div onClick="{{ o.onPeek }}" style="cursor:pointer;flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                       <div style="font-size:0.92rem;font-weight:600;line-height:1.3;">{{ o.name }}</div>
                       <span style="font-size:0.68rem;font-weight:700;padding:3px 9px;border-radius:35px;background:{{ o.pillBg }};color:{{ o.pillCol }};">{{ o.stageLabel }}</span>
@@ -579,7 +586,7 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:var(--hl-date-filte
                     <div style="height:6px;background:var(--hl-line);border-radius:3px;overflow:hidden;">
                       <div style="height:100%;width:{{ o.barPct }}%;background:{{ o.barBg }};border-radius:3px;"></div>
                     </div>
-                    <div style="font-size:0.76rem;font-weight:600;color:{{ o.pillCol }};">{{ o.due }}</div>
+                    <div style="display:flex;justify-content:space-between;gap:8px;font-size:0.76rem;font-weight:600;color:{{ o.pillCol }};"><span>{{ o.due }}</span><span style="color:var(--hl-label);white-space:nowrap;">See it age ›</span></div>
                   </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -821,6 +828,43 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:var(--hl-date-filte
           </div>
         </sc-for>
       </div>
+    </div>
+  </div>
+</sc-if>
+
+<sc-if value="{{ peekOpen }}" hint-placeholder-val="{{ false }}">
+  <div onClick="{{ onPeekClose }}" style="position:fixed;inset:0;z-index:240;display:flex;align-items:flex-end;justify-content:center;background:rgba(10,15,20,.45);font-family:'Outfit',system-ui,sans-serif;color:var(--hl-text);">
+    <div onClick="{{ stopBubble }}" data-screen-label="Germ slider" style="width:100%;max-width:560px;max-height:92vh;overflow:auto;background:var(--hl-bg);border-radius:20px 20px 0 0;padding:20px 18px 28px 18px;display:flex;flex-direction:column;gap:14px;animation:fadeIn .25s ease;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div style="font-size:1.15rem;font-weight:700;min-width:0;overflow-wrap:anywhere;">{{ peekName }}</div>
+        <button onClick="{{ onPeekClose }}" aria-label="Close" style="flex-shrink:0;width:44px;height:44px;border-radius:50%;border:1px solid var(--hl-line);background:var(--hl-card);color:var(--hl-label);cursor:pointer;font-family:inherit;font-size:0.95rem;">✕</button>
+      </div>
+      <div aria-hidden="true" style="background:var(--hl-rail);border-radius:18px;padding:14px;display:flex;justify-content:center;overflow:hidden;">
+        <div style="width:192px;height:264px;">
+          <div style="position:relative;width:64px;height:88px;transform:scale(3);transform-origin:0 0;">
+            <sc-for list="{{ peek_parts }}" as="q" hint-placeholder-count="3">
+              <span style="position:absolute;left:{{ q.x }}px;top:{{ q.y }}px;width:{{ q.w }}px;height:{{ q.h }}px;border-radius:{{ q.r }};background:{{ q.bg }};border:{{ q.bd }};transform-origin:left center;transform:rotate({{ q.rot }}deg);"></span>
+            </sc-for>
+            <sc-for list="{{ peek_dots }}" as="d" hint-placeholder-count="0">
+              <span style="position:absolute;left:{{ d.left }}%;top:{{ d.top }}%;width:{{ d.size }}px;height:{{ d.size }}px;border-radius:50%;background:{{ d.col }};opacity:.85;"></span>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div style="flex:1;min-width:150px;">
+          <div style="font-size:1rem;font-weight:700;">{{ peekDate }}</div>
+          <div style="font-size:0.8rem;color:var(--hl-label);margin-top:2px;">{{ peekLeft }}</div>
+        </div>
+        <span style="font-size:0.78rem;font-weight:700;padding:5px 12px;border-radius:35px;background:{{ peekBg }};color:{{ peekCol }};">{{ peekStage }}</span>
+      </div>
+      <input type="range" class="hl-range" min="0" max="{{ peekMax }}" step="1" value="{{ peekAt }}" onChange="{{ onPeekAt }}" aria-label="Day" aria-valuetext="{{ peekDate }}" style="width:100%;height:44px;margin:0;cursor:pointer;touch-action:pan-y;--hl-bar:{{ peekBar }};--hl-fill:{{ peekFill }}%;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <sc-for list="{{ peekJumps }}" as="b" hint-placeholder-count="3">
+          <button onClick="{{ b.onPick }}" style="flex:1;min-height:44px;padding:8px 10px;border-radius:35px;border:1px solid {{ b.bd }};background:{{ b.bg }};color:{{ b.col }};cursor:pointer;font-family:inherit;font-size:0.82rem;font-weight:600;white-space:nowrap;">{{ b.label }}</button>
+        </sc-for>
+      </div>
+      <div style="font-size:0.74rem;color:var(--hl-muted);line-height:1.5;">{{ peekNote }}</div>
     </div>
   </div>
 </sc-if>

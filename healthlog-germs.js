@@ -76,7 +76,8 @@ export const RULES = {
 // An unknown kind (from a newer app version) falls back to the eye-drop rule.
 export function ruleFor(kind) { return Object.hasOwn(RULES, kind) ? RULES[kind] : RULES.eye_drops; }
 
-// 0 → 4. `dots` is how many germs the picture shows at that stage.
+// 0 → 4. `dots` is how many germs the picture shows when that stage begins
+// (0, 25, 50, 75 and 100% of the limit); in between they grow day by day.
 export const STAGES = [
   { stage: 0, label: 'Fresh', tone: 'good', dots: 0 },
   { stage: 1, label: 'Fine', tone: 'good', dots: 5 },
@@ -84,6 +85,15 @@ export const STAGES = [
   { stage: 3, label: 'Throw out soon', tone: 'warn', dots: 22 },
   { stage: 4, label: 'Throw out', tone: 'bad', dots: 38 }
 ];
+
+// How many germs to draw at `age`, the share of the limit used up. Past the
+// limit they keep growing, up to half as long again.
+export function germCount(age) {
+  const a = Math.min(1.5, Math.max(0, age));
+  if (a >= 1) return Math.round(STAGES[4].dots + (a - 1) * 2 * 22);
+  const i = Math.floor(a * 4), from = STAGES[i].dots, to = STAGES[i + 1].dots;
+  return Math.round(from + (to - from) * (a * 4 - i));
+}
 
 const DAY_MS = 86400000;
 const dayNum = s => Math.round(new Date(s + 'T00:00:00').getTime() / DAY_MS);
@@ -93,7 +103,8 @@ const fromNum = n => {
 };
 
 // item: { openedOn, discardAfterDays, expiresOn?, discardedOn? }, today: 'YYYY-MM-DD'
-// → { stage, label, tone, dots, day, days, discardOn, daysLeft, reason }
+// → { stage, label, tone, dots, age, day, days, discardOn, daysLeft, reason }
+//   age        share of the limit used up: 0 when opened, 1 on the discard day
 //   day        1 on the opening day
 //   discardOn  first day it should no longer be used
 //   reason     'open' while counting down, 'limit' past the opened limit, 'expired' past the pack date
@@ -108,15 +119,13 @@ export function germStage(item, today) {
   }
   const elapsed = Math.max(0, now - opened);
   const daysLeft = discard - now;
+  const age = elapsed / Math.max(1, discard - opened);
   let stage;
   if (daysLeft <= 0) stage = 4;
-  else {
-    const f = elapsed / (discard - opened);
-    stage = daysLeft <= Math.min(3, Math.ceil((discard - opened) / 4)) && discard - opened > 3 ? 3 : f < 0.25 ? 0 : f < 0.5 ? 1 : f < 0.75 ? 2 : 3;
-  }
+  else stage = daysLeft <= Math.min(3, Math.ceil((discard - opened) / 4)) && discard - opened > 3 ? 3 : age < 0.25 ? 0 : age < 0.5 ? 1 : age < 0.75 ? 2 : 3;
   const s = STAGES[stage];
   return {
-    stage, label: s.label, tone: s.tone, dots: s.dots,
+    stage, label: s.label, tone: s.tone, dots: germCount(age), age,
     day: elapsed + 1, days, discardOn: fromNum(discard), daysLeft,
     reason: stage === 4 ? reason : 'open'
   };
