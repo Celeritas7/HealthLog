@@ -604,10 +604,27 @@ export function logVals(c) {
     good: ['var(--hl-h3d)', '#16a34a', '#86efac'], some: ['#b45309', '#d97706', '#a3a35c'],
     warn: ['#c2410c', '#ea580c', '#84a332'], bad: ['#b91c1c', '#dc2626', '#4d7c0f']
   };
+  // The picture of an item on a given day: tinted more as it ages, with germs that
+  // multiply (or, where the limit is about wear, parts that bend out of shape).
+  // In the last two stages the germs also wriggle; `moving` caps how many do, so a
+  // long list stays light on a phone. Pages switch it off for reduced motion.
+  const picture = (o, g, moving = 12) => {
+    const t = germTone[g.tone], wear = !!ruleFor(o.kind).wear, pic = PICTURES[o.kind] || PICTURES.eye_drops, a = Math.min(1, g.age);
+    const tint = 'color-mix(in srgb,' + (wear ? '#8d7f6f' : t[2]) + ' ' + Math.round(6 + a * 46) + '%,#dbeafe)';
+    return {
+      parts: pic.parts.map((p, i) => ({
+        x: p[0], y: p[1], w: p[2], h: p[3], r: p[4], bg: p[5] === 'tint' ? tint : p[5],
+        bd: p[5] === 'tint' ? '1.5px solid var(--hl-line)' : 'none',
+        rot: p[6] ? Math.round(p[6] * a * 180) / 10 : 0, key: 'p' + i
+      })),
+      dots: germDots(o.id, wear ? 0 : g.dots, pic.area).map((d, i) => ({
+        ...d, col: t[2],
+        anim: g.stage >= 3 && i < moving ? 'hlGerm' + (i % 3) + ' ' + (1.4 + (i * 7 % 5) * 0.3).toFixed(1) + 's ease-in-out -' + (i * 3 % 7 * 0.4).toFixed(1) + 's infinite alternate' : 'none'
+      }))
+    };
+  };
   const openedVM = inUse(log, today).map(({ item: o, germ: g }) => {
-    const t = germTone[g.tone], rule = ruleFor(o.kind), pic = PICTURES[o.kind] || PICTURES.eye_drops;
-    const age = rule.wear ? '#8d7f6f' : t[2];
-    const tint = 'color-mix(in srgb,' + age + ' ' + [6, 14, 24, 36, 52][g.stage] + '%,#dbeafe)';
+    const t = germTone[g.tone], rule = ruleFor(o.kind);
     const pct = Math.min(100, Math.round(Math.min(g.day - 1, g.days) / g.days * 100));
     return {
       id: o.id, name: o.name,
@@ -615,14 +632,8 @@ export function logVals(c) {
       due: g.stage === 4 ? 'Throw it out' : g.daysLeft === 1 ? 'Throw out by tomorrow' : 'Throw out by ' + fmtDay(g.discardOn),
       stageLabel: g.label, pillCol: t[0], pillBg: 'color-mix(in srgb,' + t[1] + ' 14%,transparent)',
       barPct: g.stage === 4 ? 100 : pct, barBg: t[1],
-      // the picture: the item, tinted more as it ages, with germs that multiply
-      // (or, where the limit is about wear, parts that bend out of shape)
-      parts: pic.parts.map((p, i) => ({
-        x: p[0], y: p[1], w: p[2], h: p[3], r: p[4], bg: p[5] === 'tint' ? tint : p[5],
-        bd: p[5] === 'tint' ? '1.5px solid var(--hl-line)' : 'none',
-        rot: p[6] ? p[6] * [0, 3, 7, 12, 18][g.stage] : 0, key: 'p' + i
-      })),
-      dots: germDots(o.id, rule.wear ? 0 : g.dots, pic.area).map(d => ({ ...d, col: t[2] })),
+      ...picture(o, g), peekLabel: 'See how ' + o.name + ' ages',
+      onPeek: () => c.setState({ peek: { id: o.id, day: null } }),
       canReplace: !!rule.replace,
       onReplaced: () => c.saveLog(replaceOpened(c.state.log, o.id, today)),
       onThrownOut: () => c.saveLog(throwOut(c.state.log, o.id, today)),
@@ -638,6 +649,42 @@ export function logVals(c) {
       delLabel: st.confirmLogDel === o.id ? 'Delete?' : '🗑'
     };
   });
+
+  // ---- Home: the item most in need of attention, once it is at least halfway
+  const worst = inUse(log, today).filter(x => x.germ.stage >= 2).sort((a, b) => b.germ.stage - a.germ.stage || b.germ.age - a.germ.age);
+  const worstVM = worst.length ? openedVM.find(o => o.id === worst[0].item.id) : null;
+  const homeVals = {
+    showWorst: !!worstVM, worst: worstVM || { parts: [], dots: [] },
+    worstMore: worst.length > 1 ? '+' + (worst.length - 1) + ' more to watch' : 'All items',
+    // no need to say "1 thing is waiting" right above the picture of that thing
+    showInboxBanner: inbox.length > 0 && !(worstVM && inbox.length === 1 && inbox[0].type === 'throwout' && inbox[0].item.id === worstVM.id)
+  };
+
+  // ---- the slider: one item, large, on any day from opening to past its limit
+  const peekVals = (() => {
+    const o = st.peek && openedItems(log).find(x => x.id === st.peek.id && !x.discardedOn);
+    if (!o) return { peekOpen: false };
+    const end = Math.max(1, daysBetween(o.openedOn, germStage(o, o.openedOn).discardOn));
+    const nowDay = Math.max(0, daysBetween(o.openedOn, today));
+    const max = Math.max(end, nowDay) + Math.max(1, Math.ceil(end / 4));
+    const at = Math.min(max, Math.max(0, st.peek.day == null ? nowDay : st.peek.day));
+    const date = addDays(o.openedOn, at), g = germStage(o, date), t = germTone[g.tone], rule = ruleFor(o.kind);
+    const off = at - nowDay, n = Math.abs(off), left = end - at;
+    const go = d => () => c.setState({ peek: { id: o.id, day: d } });
+    const days = k => k === 1 ? '1 day' : k + ' days';
+    return {
+      peekOpen: true, peekName: o.name, ...Object.fromEntries(Object.entries(picture(o, g, 60)).map(([k, v]) => ['peek_' + k, v])),
+      peekDate: (off === 0 ? 'Today' : off > 0 ? 'In ' + days(n) : days(n) + ' ago') + ' · ' + fmtDay(date),
+      peekStage: g.label, peekCol: t[0], peekBg: 'color-mix(in srgb,' + t[1] + ' 14%,transparent)', peekBar: t[1],
+      peekLeft: left > 0 ? days(left) + ' before its throw-out day' : left === 0 ? 'Its throw-out day' : days(-left) + ' past its throw-out day',
+      peekMax: String(max), peekFill: Math.round(at / max * 1000) / 10, peekAt: String(at), onPeekAt: e => go(+e.target.value)(),
+      peekJumps: [[rule.start, 0], ['Today', nowDay], ['Throw-out day', end]].map(([label, d]) => ({ label, ...tone(at === d), onPick: go(d) })),
+      peekNote: rule.wear
+        ? 'The bristles bend as they wear. This shows the limit you set, not your own brush.'
+        : 'On the real one you would see nothing. This shows the limit you set, not a measurement.',
+      onPeekClose: () => c.setState({ peek: null })
+    };
+  })();
 
   const lfRule = ruleFor(lf.kind);
   const save = () => {
@@ -676,6 +723,7 @@ export function logVals(c) {
     logFormOpened: st.logForm === 'opened',
     logFormTitle: st.logForm === 'symptom' ? 'Log a symptom' : st.logForm === 'opened' ? (lf.editId ? 'Edit item' : 'Add an opened item') : 'Log a food remedy',
     // opened items
+    ...homeVals, ...peekVals,
     opened: openedVM, hasOpened: openedVM.length > 0, noOpened: openedVM.length === 0,
     lfItemBtns: Object.keys(RULES).map(k => ({ label: RULES[k].label, ...tone(lf.kind === k), onPick: () => set({ kind: k, discardAfterDays: String(RULES[k].defaultDays) }) })),
     lfItemAsk: lfRule.ask, lfItemExample: lfRule.example, lfItemStart: lfRule.start + ' on', lfItemBasis: lfRule.basis,

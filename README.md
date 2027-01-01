@@ -83,6 +83,11 @@ items** card on the Log tab lists things you have opened or started using
   and the table's `kind` check. Apply the check first: a refused kind stops the log syncing.
 - On the throw-out day the inbox asks "Time to throw out …" with **Thrown out** and
   **Remind me tomorrow**. Opening and throwing out also appear on the timeline.
+- Tapping an item opens a large picture with a slider from the day it was opened to a little
+  past its throw-out day. Germs grow day by day (`germCount`), and the cards use the same
+  count, so both always match. The slider only looks ahead; it changes nothing.
+- In the last two stages the germs wriggle (not when the device asks for reduced motion).
+- **Home** shows the item most in need of attention, once one is at least halfway.
 - **Replaced** (lens case, mascara, sponge, toothbrush) ends the old item and starts a new one
   today with the same limit; ✎ edits an item in place.
 - The picture shows the limit you set, not a measurement; the card says so.
