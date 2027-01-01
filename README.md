@@ -88,6 +88,8 @@ items** card on the Log tab lists things you have opened or started using
   count, so both always match. The slider only looks ahead; it changes nothing.
 - In the last two stages the germs wriggle (not when the device asks for reduced motion).
 - **Home** shows the item most in need of attention, once one is at least halfway.
+- **Undo** appears for 10 seconds after **Thrown out** or **Replaced** and puts the item back
+  (a replacement's new item is removed).
 - **Replaced** (lens case, mascara, sponge, toothbrush) ends the old item and starts a new one
   today with the same limit; ✎ edits an item in place.
 - The picture shows the limit you set, not a measurement; the card says so.

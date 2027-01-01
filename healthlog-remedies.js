@@ -166,6 +166,12 @@ const limitText = o => +o.discardAfterDays === 1 ? (o.kind === 'eye_drops' ? 'on
 const KIND_ICON = { eye_drops: '💧', cream_tube: '🧴', cream_pot: '🧴', liquid_medicine: '🥄', ear_nose_drops: '👃', lens_case: '👁', mascara: '💄', sponge: '🧽', toothbrush: '🪥' };
 const kindIcon = k => KIND_ICON[k] || '💧';
 export function throwOut(log, id, date) { return { ...log, opened: touch(log.opened || [], id, { discardedOn: date }) }; }
+// Takes back "Thrown out" or "Replaced": the item is in use again, and the new
+// one a replacement started (newId) is removed.
+export function undoThrowOut(log, id, newId) {
+  const back = { ...log, opened: touch(log.opened || [], id, { discardedOn: '' }) };
+  return newId ? removeOpened(back, newId) : back;
+}
 export function removeOpened(log, id) { return { ...log, opened: touch(log.opened || [], id, { deleted: true }) }; }
 // "Remind me tomorrow" on a throw-out ask: the key carries the day, so it comes back
 export function throwOutKey(o, today) { return 'opened-out:' + o.id + ':' + today; }
@@ -472,6 +478,8 @@ export async function deleteAll(sb, uid) {
   resetLog();
 }
 
+export const UNDO_MS = 10000;
+
 // ---------- pictures for opened items ----------
 // Plain boxes in a 64 × 88 px frame: [x, y, width, height, radius, colour, bend].
 // 'tint' is the part that discolours with age; `bend` tilts it as it wears.
@@ -541,6 +549,26 @@ export function logVals(c) {
       : { name: '', kind: 'dish', symptomId: open.length ? open[0].id : '', takenOn: today, takenAt: nowHHMM(now), placeName: '', notes: '', ...(prefill || {}) }
   });
 
+  // ---- "Thrown out" / "Replaced", with a few seconds to take it back
+  const dispose = (o, replaced) => {
+    const next = replaced ? replaceOpened(c.state.log, o.id, today) : throwOut(c.state.log, o.id, today);
+    if (next === c.state.log) return;
+    c.saveLog(next);
+    clearTimeout(c._undoT);
+    c.setState({ undo: { id: o.id, newId: replaced ? next.opened[0].id : '', text: (replaced ? 'Replaced ' : 'Threw out ') + o.name } });
+    c._undoT = setTimeout(() => c.setState({ undo: null }), UNDO_MS);
+  };
+  const undoVals = {
+    showUndo: !!st.undo, undoText: st.undo ? st.undo.text : '',
+    onUndo: () => {
+      const u = c.state.undo;
+      if (!u) return;
+      clearTimeout(c._undoT);
+      c.saveLog(undoThrowOut(c.state.log, u.id, u.newId));
+      c.setState({ undo: null });
+    }
+  };
+
   const inbox = inboxItems(log, now, warningItems(log, st.warn)).map(it => {
     if (it.type === 'warning') {
       const spot = open.length && st.nearby && st.nearby.spots.length ? st.nearby.spots[0] : null;
@@ -560,8 +588,8 @@ export function logVals(c) {
       return {
         ...it, icon: kindIcon(it.item.kind), isHelp: false, isWarning: false, isThrowOut: true, lines: [],
         canReplace: !!ruleFor(it.item.kind).replace,
-        onReplaced: () => c.saveLog(replaceOpened(c.state.log, it.item.id, today)),
-        onThrownOut: () => c.saveLog(throwOut(c.state.log, it.item.id, today)),
+        onReplaced: () => dispose(it.item, true),
+        onThrownOut: () => dispose(it.item, false),
         onLater: () => c.saveLog(dismiss(c.state.log, it.key, today))
       };
     }
@@ -635,8 +663,8 @@ export function logVals(c) {
       ...picture(o, g), peekLabel: 'See how ' + o.name + ' ages',
       onPeek: () => c.setState({ peek: { id: o.id, day: null } }),
       canReplace: !!rule.replace,
-      onReplaced: () => c.saveLog(replaceOpened(c.state.log, o.id, today)),
-      onThrownOut: () => c.saveLog(throwOut(c.state.log, o.id, today)),
+      onReplaced: () => dispose(o, true),
+      onThrownOut: () => dispose(o, false),
       onEdit: () => c.setState({
         logForm: 'opened', lfErr: '', confirmLogDel: '',
         lf: { editId: o.id, kind: o.kind, name: o.name, openedOn: o.openedOn, discardAfterDays: String(o.discardAfterDays), expiresOn: o.expiresOn, notes: o.notes }
@@ -723,7 +751,7 @@ export function logVals(c) {
     logFormOpened: st.logForm === 'opened',
     logFormTitle: st.logForm === 'symptom' ? 'Log a symptom' : st.logForm === 'opened' ? (lf.editId ? 'Edit item' : 'Add an opened item') : 'Log a food remedy',
     // opened items
-    ...homeVals, ...peekVals,
+    ...homeVals, ...peekVals, ...undoVals,
     opened: openedVM, hasOpened: openedVM.length > 0, noOpened: openedVM.length === 0,
     lfItemBtns: Object.keys(RULES).map(k => ({ label: RULES[k].label, ...tone(lf.kind === k), onPick: () => set({ kind: k, discardAfterDays: String(RULES[k].defaultDays) }) })),
     lfItemAsk: lfRule.ask, lfItemExample: lfRule.example, lfItemStart: lfRule.start + ' on', lfItemBasis: lfRule.basis,
