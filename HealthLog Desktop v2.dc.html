@@ -43,6 +43,10 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:var(--hl-date-filte
 @keyframes fadeIn{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:none;}}
 @keyframes hlPulse{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,.35);}50%{box-shadow:0 0 0 10px rgba(220,38,38,0);}}
 @keyframes hlSpin{to{transform:rotate(360deg);}}
+@keyframes hlGerm0{from{transform:translate(-1px,0) scale(1);}to{transform:translate(1.5px,-1px) scale(1.15,.9);}}
+@keyframes hlGerm1{from{transform:translate(0,1px) scale(1.1,.92);}to{transform:translate(-1.5px,-1px) scale(.95,1.1);}}
+@keyframes hlGerm2{from{transform:translate(1px,-1px) scale(.95);}to{transform:translate(-1px,1.5px) scale(1.15);}}
+@media (prefers-reduced-motion:reduce){.hl-germ{animation:none !important;}}
 @keyframes hlConfetti{0%{transform:translateY(-5vh) rotate(0);opacity:1;}100%{transform:translateY(105vh) rotate(720deg);opacity:.5;}}
 </style>
 </helmet>
@@ -92,11 +96,34 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:var(--hl-date-filte
             <div style="flex:1;font-size:0.95rem;font-weight:600;">{{ missedText }}</div>
           </div>
         </sc-if>
-        <sc-if value="{{ hasInbox }}" hint-placeholder-val="{{ false }}">
+        <sc-if value="{{ showInboxBanner }}" hint-placeholder-val="{{ false }}">
           <div onClick="{{ goLog }}" style="cursor:pointer;display:flex;align-items:center;gap:12px;background:color-mix(in srgb,var(--hl-h1) 10%,transparent);border:1px solid color-mix(in srgb,var(--hl-h1) 40%,transparent);border-radius:14px;padding:14px 20px;color:var(--hl-h1d);">
             <span style="font-size:1.1rem;">📥</span>
             <div style="flex:1;font-size:0.95rem;font-weight:600;">{{ inboxBannerText }}</div>
             <span style="font-size:0.8rem;opacity:.9;">Open ›</span>
+          </div>
+        </sc-if>
+        <sc-if value="{{ showWorst }}" hint-placeholder-val="{{ false }}">
+          <div data-screen-label="Worst item" style="display:flex;align-items:center;gap:14px;background:var(--hl-card);border:1px solid var(--hl-line);border-radius:18px;padding:14px 20px;box-shadow:var(--hl-card-shadow);">
+            <button onClick="{{ worst.onPeek }}" title="{{ worst.peekLabel }}" aria-label="{{ worst.peekLabel }}" style="position:relative;width:64px;height:88px;flex-shrink:0;padding:0;border:none;background:transparent;cursor:pointer;">
+              <sc-for list="{{ worst.parts }}" as="q" hint-placeholder-count="3">
+                <span style="position:absolute;left:{{ q.x }}px;top:{{ q.y }}px;width:{{ q.w }}px;height:{{ q.h }}px;border-radius:{{ q.r }};background:{{ q.bg }};border:{{ q.bd }};transform-origin:left center;transform:rotate({{ q.rot }}deg);"></span>
+              </sc-for>
+              <sc-for list="{{ worst.dots }}" as="d" hint-placeholder-count="0">
+                <span class="hl-germ" style="animation:{{ d.anim }};position:absolute;left:{{ d.left }}%;top:{{ d.top }}%;width:{{ d.size }}px;height:{{ d.size }}px;border-radius:50%;background:{{ d.col }};opacity:.85;"></span>
+              </sc-for>
+            </button>
+            <div style="flex:1;min-width:0;">
+              <div onClick="{{ worst.onPeek }}" style="cursor:pointer;display:flex;flex-direction:column;gap:4px;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span style="font-size:0.95rem;font-weight:700;overflow-wrap:anywhere;">{{ worst.name }}</span>
+                  <span style="font-size:0.68rem;font-weight:700;padding:3px 9px;border-radius:35px;background:{{ worst.pillBg }};color:{{ worst.pillCol }};">{{ worst.stageLabel }}</span>
+                </div>
+                <span style="font-size:0.78rem;color:var(--hl-label);">{{ worst.sub }}</span>
+                <span style="font-size:0.78rem;font-weight:600;color:{{ worst.pillCol }};">{{ worst.due }}</span>
+              </div>
+              <button onClick="{{ goLog }}" style="min-height:44px;margin:0 0 -10px;padding:0;border:none;background:transparent;color:var(--hl-h1d);cursor:pointer;font-family:inherit;font-size:0.78rem;font-weight:600;">{{ worstMore }} ›</button>
+            </div>
           </div>
         </sc-if>
         <div style="display:flex;align-items:center;gap:14px;">
@@ -574,7 +601,7 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:var(--hl-date-filte
                       <span style="position:absolute;left:{{ q.x }}px;top:{{ q.y }}px;width:{{ q.w }}px;height:{{ q.h }}px;border-radius:{{ q.r }};background:{{ q.bg }};border:{{ q.bd }};transform-origin:left center;transform:rotate({{ q.rot }}deg);"></span>
                     </sc-for>
                     <sc-for list="{{ o.dots }}" as="d" hint-placeholder-count="0">
-                      <span style="position:absolute;left:{{ d.left }}%;top:{{ d.top }}%;width:{{ d.size }}px;height:{{ d.size }}px;border-radius:50%;background:{{ d.col }};opacity:.85;"></span>
+                      <span class="hl-germ" style="animation:{{ d.anim }};position:absolute;left:{{ d.left }}%;top:{{ d.top }}%;width:{{ d.size }}px;height:{{ d.size }}px;border-radius:50%;background:{{ d.col }};opacity:.85;"></span>
                     </sc-for>
                   </button>
                   <div onClick="{{ o.onPeek }}" style="cursor:pointer;flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
@@ -846,7 +873,7 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:var(--hl-date-filte
               <span style="position:absolute;left:{{ q.x }}px;top:{{ q.y }}px;width:{{ q.w }}px;height:{{ q.h }}px;border-radius:{{ q.r }};background:{{ q.bg }};border:{{ q.bd }};transform-origin:left center;transform:rotate({{ q.rot }}deg);"></span>
             </sc-for>
             <sc-for list="{{ peek_dots }}" as="d" hint-placeholder-count="0">
-              <span style="position:absolute;left:{{ d.left }}%;top:{{ d.top }}%;width:{{ d.size }}px;height:{{ d.size }}px;border-radius:50%;background:{{ d.col }};opacity:.85;"></span>
+              <span class="hl-germ" style="animation:{{ d.anim }};position:absolute;left:{{ d.left }}%;top:{{ d.top }}%;width:{{ d.size }}px;height:{{ d.size }}px;border-radius:50%;background:{{ d.col }};opacity:.85;"></span>
             </sc-for>
           </div>
         </div>
@@ -1579,7 +1606,7 @@ class Component extends DCLogic {
   }
   renderVals() {
     const stub = () => { };
-    if (!this.M || !this.state.ready) return { ...this.authVals(), showLog: false, hasInbox: false, logFormOpen: false, navCount: 6, openModal: stub, stopProp: stub, navDisplay: 'flex', narrowNav: false, loading: true, todayShort: '' };
+    if (!this.M || !this.state.ready) return { ...this.authVals(), showLog: false, hasInbox: false, showInboxBanner: false, showWorst: false, peekOpen: false, logFormOpen: false, navCount: 6, openModal: stub, stopProp: stub, navDisplay: 'flex', narrowNav: false, loading: true, todayShort: '' };
     const M = this.M, st = this.state;
     const booted = !!st.syncBooted && !!this.SCH;
     const cur = st.sCurrency ?? this.props.currency ?? 'USD';

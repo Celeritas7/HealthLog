@@ -606,7 +606,9 @@ export function logVals(c) {
   };
   // The picture of an item on a given day: tinted more as it ages, with germs that
   // multiply (or, where the limit is about wear, parts that bend out of shape).
-  const picture = (o, g) => {
+  // In the last two stages the germs also wriggle; `moving` caps how many do, so a
+  // long list stays light on a phone. Pages switch it off for reduced motion.
+  const picture = (o, g, moving = 12) => {
     const t = germTone[g.tone], wear = !!ruleFor(o.kind).wear, pic = PICTURES[o.kind] || PICTURES.eye_drops, a = Math.min(1, g.age);
     const tint = 'color-mix(in srgb,' + (wear ? '#8d7f6f' : t[2]) + ' ' + Math.round(6 + a * 46) + '%,#dbeafe)';
     return {
@@ -615,7 +617,10 @@ export function logVals(c) {
         bd: p[5] === 'tint' ? '1.5px solid var(--hl-line)' : 'none',
         rot: p[6] ? Math.round(p[6] * a * 180) / 10 : 0, key: 'p' + i
       })),
-      dots: germDots(o.id, wear ? 0 : g.dots, pic.area).map(d => ({ ...d, col: t[2] }))
+      dots: germDots(o.id, wear ? 0 : g.dots, pic.area).map((d, i) => ({
+        ...d, col: t[2],
+        anim: g.stage >= 3 && i < moving ? 'hlGerm' + (i % 3) + ' ' + (1.4 + (i * 7 % 5) * 0.3).toFixed(1) + 's ease-in-out -' + (i * 3 % 7 * 0.4).toFixed(1) + 's infinite alternate' : 'none'
+      }))
     };
   };
   const openedVM = inUse(log, today).map(({ item: o, germ: g }) => {
@@ -645,6 +650,16 @@ export function logVals(c) {
     };
   });
 
+  // ---- Home: the item most in need of attention, once it is at least halfway
+  const worst = inUse(log, today).filter(x => x.germ.stage >= 2).sort((a, b) => b.germ.stage - a.germ.stage || b.germ.age - a.germ.age);
+  const worstVM = worst.length ? openedVM.find(o => o.id === worst[0].item.id) : null;
+  const homeVals = {
+    showWorst: !!worstVM, worst: worstVM || { parts: [], dots: [] },
+    worstMore: worst.length > 1 ? '+' + (worst.length - 1) + ' more to watch' : 'All items',
+    // no need to say "1 thing is waiting" right above the picture of that thing
+    showInboxBanner: inbox.length > 0 && !(worstVM && inbox.length === 1 && inbox[0].type === 'throwout' && inbox[0].item.id === worstVM.id)
+  };
+
   // ---- the slider: one item, large, on any day from opening to past its limit
   const peekVals = (() => {
     const o = st.peek && openedItems(log).find(x => x.id === st.peek.id && !x.discardedOn);
@@ -658,7 +673,7 @@ export function logVals(c) {
     const go = d => () => c.setState({ peek: { id: o.id, day: d } });
     const days = k => k === 1 ? '1 day' : k + ' days';
     return {
-      peekOpen: true, peekName: o.name, ...Object.fromEntries(Object.entries(picture(o, g)).map(([k, v]) => ['peek_' + k, v])),
+      peekOpen: true, peekName: o.name, ...Object.fromEntries(Object.entries(picture(o, g, 60)).map(([k, v]) => ['peek_' + k, v])),
       peekDate: (off === 0 ? 'Today' : off > 0 ? 'In ' + days(n) : days(n) + ' ago') + ' · ' + fmtDay(date),
       peekStage: g.label, peekCol: t[0], peekBg: 'color-mix(in srgb,' + t[1] + ' 14%,transparent)', peekBar: t[1],
       peekLeft: left > 0 ? days(left) + ' before its throw-out day' : left === 0 ? 'Its throw-out day' : days(-left) + ' past its throw-out day',
@@ -708,7 +723,7 @@ export function logVals(c) {
     logFormOpened: st.logForm === 'opened',
     logFormTitle: st.logForm === 'symptom' ? 'Log a symptom' : st.logForm === 'opened' ? (lf.editId ? 'Edit item' : 'Add an opened item') : 'Log a food remedy',
     // opened items
-    ...peekVals,
+    ...homeVals, ...peekVals,
     opened: openedVM, hasOpened: openedVM.length > 0, noOpened: openedVM.length === 0,
     lfItemBtns: Object.keys(RULES).map(k => ({ label: RULES[k].label, ...tone(lf.kind === k), onPick: () => set({ kind: k, discardAfterDays: String(RULES[k].defaultDays) }) })),
     lfItemAsk: lfRule.ask, lfItemExample: lfRule.example, lfItemStart: lfRule.start + ' on', lfItemBasis: lfRule.basis,
